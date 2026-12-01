@@ -6,21 +6,18 @@ ThermoScope is now an Android app built with **Kotlin + Jetpack Compose**. It ca
 
 - Live device snapshot: battery percentage, temperature, voltage, health, charging state, and screen state.
 - A safe public-API mode with optional **Usage Access** to rank recent foreground-heavy user apps.
-- A real **ADB shell integration through Shizuku/Sui** for the source project’s richer signals: CPU sample, `batterystats` mAh, wakelocks, alarms, Doze exemptions, and crash/ANR event logs.
+- A built-in **ADB shell integration** for richer signals: CPU sample, `batterystats` mAh, wakelocks, alarms, Doze exemptions, and crash/ANR event logs.
 - The original weighted suspect score: CPU, screen-off activity, wakelock, alarm/wakeup, Doze, and power-use signals.
 - Watch mode, sampling every 30 seconds while the app is open.
 - Guarded cleanup: a per-app confirmation dialog before issuing `am force-stop`; protected packages such as WhatsApp and Termux are excluded.
 
-## ADB / Shizuku setup
+## ADB setup in the Android app
 
-Android apps cannot directly start the `adb` binary or read cross-app diagnostics. ThermoScope uses [Shizuku](https://shizuku.rikka.app/) as a user-approved ADB bridge instead:
+ThermoScope includes its own ADB client; no separate Shizuku app or computer is needed. Connect the phone to Wi-Fi, then on Android 11+ enable **Developer options → Wireless debugging**, open **Pair device with pairing code**, and enter the displayed pairing port and six-digit code in ThermoScope. Keep the Android pairing dialog open while pairing. Android will ask you to approve the pairing once; after that, ThermoScope saves its ADB identity privately and can reconnect while Wireless debugging is enabled. The pairing and connection ports are different.
 
-1. Install Shizuku on the target phone.
-2. Start it through **Wireless debugging** (Android 11+) or USB debugging.
-3. Open ThermoScope and tap **Izinkan ThermoScope** when Shizuku is active.
-4. Tap **Jalankan Laporan ADB**.
+The Android app visibly reports unavailable shell signals rather than treating them as zero, since OEM Android builds expose different ADB capabilities. Wireless debugging must be enabled by the user; Android does not allow an app to silently turn it on.
 
-The app visibly reports unavailable shell signals rather than treating them as zero, since OEM Android builds expose different ADB capabilities.
+The original Bash/ADB utility below still uses a computer-side `adb` binary and its setup instructions apply to that CLI only.
 
 ## Build
 

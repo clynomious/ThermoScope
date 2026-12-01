@@ -71,7 +71,7 @@ data class DiagnosticReport(
 sealed interface AdbStatus {
     data object Checking : AdbStatus
     data object NotRunning : AdbStatus
-    data object PermissionNeeded : AdbStatus
+    data object PairingRequired : AdbStatus
     data class Ready(val uid: Int) : AdbStatus
     data class Unavailable(val message: String) : AdbStatus
 }

@@ -1,5 +1,6 @@
 package dev.clynomious.thermoscope
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -29,6 +30,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,13 +45,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
 import dev.clynomious.thermoscope.model.AdbStatus
 import dev.clynomious.thermoscope.model.DeviceSnapshot
 import dev.clynomious.thermoscope.model.DiagnosticFact
@@ -86,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ThermoScopeApp(viewModel: ThermoViewModel) {
+    val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     var pendingForceStop by remember { mutableStateOf<HeatSuspect?>(null) }
 
@@ -104,9 +110,10 @@ private fun ThermoScopeApp(viewModel: ThermoViewModel) {
                 AdbConnectionCard(
                     status = state.adbStatus,
                     loading = state.isLoading,
-                    onRequestAccess = viewModel::requestAdbAccess,
+                    onPair = viewModel::pairAdb,
+                    onConnect = viewModel::connectAdb,
                     onScanAdb = viewModel::scanAdb,
-                    onOpenGuide = { openShizukuGuide(viewModel.getApplication()) }
+                    onOpenSettings = { openWirelessDebugging(context) }
                 )
             }
             item {
@@ -215,52 +222,63 @@ private fun BrandHeader() {
 private fun AdbConnectionCard(
     status: AdbStatus,
     loading: Boolean,
-    onRequestAccess: () -> Unit,
+    onPair: (Int, String) -> Unit,
+    onConnect: () -> Unit,
     onScanAdb: () -> Unit,
-    onOpenGuide: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val headline: String
     val detail: String
     val indicator: Color
     val action: String
     val actionHandler: () -> Unit
+    val needsPairing: Boolean
     when (status) {
         is AdbStatus.Ready -> {
             headline = "ADB ONLINE · ${if (status.uid == 0) "ROOT" else "SHELL"}"
-            detail = "Perintah diagnostik berjalan melalui Shizuku dengan persetujuan Anda."
+            detail = "Terhubung langsung ke Wireless debugging perangkat ini."
             indicator = ThermoColors.Lime
             action = "JALANKAN LAPORAN ADB"
             actionHandler = onScanAdb
+            needsPairing = false
         }
-        AdbStatus.PermissionNeeded -> {
-            headline = "IZIN ADB DIPERLUKAN"
-            detail = "Shizuku sedang aktif. Berikan izin agar ThermoScope dapat memakai ADB shell."
+        AdbStatus.PairingRequired -> {
+            headline = "PAIRING WIRELESS ADB"
+            detail = "Aktifkan Wireless debugging di Developer options. Pilih Pair device with pairing code, lalu masukkan port dan kode yang tampil."
             indicator = ThermoColors.Orange
-            action = "IZINKAN THERMOSCOPE"
-            actionHandler = onRequestAccess
+            action = "PAIR & CONNECT"
+            actionHandler = {}
+            needsPairing = true
         }
         AdbStatus.NotRunning -> {
-            headline = "ADB BELUM TERHUBUNG"
-            detail = "Pasang lalu jalankan Shizuku melalui Wireless debugging atau USB debugging."
-            indicator = ThermoColors.Coral
-            action = "PANDUAN SHIZUKU"
-            actionHandler = onOpenGuide
+            headline = "WIRELESS ADB OFFLINE"
+            detail = "ThermoScope sudah dipasangkan. Pastikan Wireless debugging masih aktif, lalu sambungkan kembali."
+            indicator = ThermoColors.Orange
+            action = "SAMBUNGKAN KEMBALI"
+            actionHandler = onConnect
+            needsPairing = false
         }
         is AdbStatus.Unavailable -> {
             headline = "BRIDGE TIDAK TERSEDIA"
             detail = status.message
             indicator = ThermoColors.Coral
-            action = "PANDUAN SHIZUKU"
-            actionHandler = onOpenGuide
+            action = "BUKA DEVELOPER OPTIONS"
+            actionHandler = onOpenSettings
+            needsPairing = false
         }
         AdbStatus.Checking -> {
             headline = "MEMERIKSA ADB"
-            detail = "Memeriksa Shizuku / Sui pada perangkat ini."
+            detail = "Memeriksa koneksi Wireless debugging pada perangkat ini."
             indicator = ThermoColors.Blue
             action = "TUNGGU"
             actionHandler = {}
+            needsPairing = false
         }
     }
+    var pairingPortText by remember { mutableStateOf("") }
+    var pairingCodeText by remember { mutableStateOf("") }
+    val pairingPort = pairingPortText.toIntOrNull()
+    val pairingInputValid = pairingPort != null && pairingPort in 1..65_535 && pairingCodeText.matches(Regex("\\d{6}"))
     HardPanel(borderColor = indicator) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -280,10 +298,73 @@ private fun AdbConnectionCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(text = detail, color = ThermoColors.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        if (needsPairing) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Android 11+ · gunakan split screen agar kode di Settings bisa disalin ke sini.",
+                color = ThermoColors.Blue,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pairingPortText,
+                    onValueChange = { pairingPortText = it.filter(Char::isDigit).take(5) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("PAIR PORT") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ThermoColors.Coral,
+                        unfocusedBorderColor = ThermoColors.Line,
+                        focusedLabelColor = ThermoColors.Coral,
+                        unfocusedLabelColor = ThermoColors.Muted,
+                        cursorColor = ThermoColors.Coral
+                    )
+                )
+                OutlinedTextField(
+                    value = pairingCodeText,
+                    onValueChange = { pairingCodeText = it.filter(Char::isDigit).take(6) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("6-DIGIT CODE") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ThermoColors.Coral,
+                        unfocusedBorderColor = ThermoColors.Line,
+                        focusedLabelColor = ThermoColors.Coral,
+                        unfocusedLabelColor = ThermoColors.Muted,
+                        cursorColor = ThermoColors.Coral
+                    )
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenSettings,
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+                shape = HardButtonShape,
+                border = BorderStroke(1.dp, ThermoColors.Line),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ThermoColors.Text)
+            ) {
+                Text("BUKA DEVELOPER OPTIONS", fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            }
+        } else if (status is AdbStatus.NotRunning) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Jika Android menolak koneksi, buka Developer options dan nyalakan Wireless debugging lagi.",
+                color = ThermoColors.Muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+        }
         Spacer(Modifier.height(14.dp))
         Button(
-            onClick = actionHandler,
-            enabled = !loading && status !is AdbStatus.Checking,
+            onClick = if (needsPairing && pairingInputValid) {
+                { onPair(pairingPort!!, pairingCodeText) }
+            } else actionHandler,
+            enabled = !loading && status !is AdbStatus.Checking && (!needsPairing || pairingInputValid),
             modifier = Modifier.fillMaxWidth(),
             shape = HardButtonShape,
             colors = ButtonDefaults.buttonColors(
@@ -746,10 +827,10 @@ private fun HardPanel(
     }
 }
 
-private fun openShizukuGuide(activity: android.app.Application) {
-    val intent = Intent(Intent.ACTION_VIEW, "https://shizuku.rikka.app/guide/setup/".toUri())
+private fun openWirelessDebugging(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { activity.startActivity(intent) }
+    runCatching { context.startActivity(intent) }
 }
 
 private fun formatTemperature(value: Float): String = String.format(Locale.US, "%.1f", value)

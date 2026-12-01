@@ -33,7 +33,7 @@ data class ThermoUiState(
 
 class ThermoViewModel(application: Application) : AndroidViewModel(application) {
     private val nativeDiagnostics = NativeDiagnosticsRepository(application)
-    // Defer loading Shizuku classes and creating its service arguments until the user asks for ADB.
+    // Keep the Wireless debugging identity lazy so normal on-device metrics work without pairing.
     private val adbBridge by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AdbBridge(application) }
     private val adbDiagnostics by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AdbDiagnosticsRepository(adbBridge) }
     private val _state = MutableStateFlow(ThermoUiState())
@@ -48,13 +48,50 @@ class ThermoViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { loadNative(showSpinner = true) }
     }
 
-    fun requestAdbAccess() {
-        adbBridge.requestAccess()
-        refreshBridgeStatus()
+    fun pairAdb(pairingPort: Int, pairingCode: String) {
         viewModelScope.launch {
-            // Lets the Shizuku permission activity return before refreshing the state.
-            delay(500)
-            refreshBridgeStatus()
+            _state.update { it.copy(isLoading = true, message = null) }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    adbBridge.pairAndConnect(pairingPort, pairingCode)
+                }
+                _state.update {
+                    it.copy(
+                        adbStatus = result,
+                        message = "ThermoScope berhasil dipasangkan ke Wireless debugging."
+                    )
+                }
+                loadAdb(showSpinner = false)
+            } catch (error: Throwable) {
+                _state.update {
+                    it.copy(
+                        adbStatus = adbBridge.status(),
+                        message = "Pairing ADB gagal: ${error.message ?: "error tidak diketahui"}"
+                    )
+                }
+            } finally {
+                _state.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    fun connectAdb() {
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, message = null) }
+            try {
+                val result = withContext(Dispatchers.IO) { adbBridge.connect() }
+                _state.update { it.copy(adbStatus = result) }
+                loadAdb(showSpinner = false)
+            } catch (error: Throwable) {
+                _state.update {
+                    it.copy(
+                        adbStatus = adbBridge.status(),
+                        message = "Koneksi ADB gagal: ${error.message ?: "error tidak diketahui"}"
+                    )
+                }
+            } finally {
+                _state.update { it.copy(isLoading = false) }
+            }
         }
     }
 

@@ -62,7 +62,7 @@ class AdbDiagnosticsRepository(private val bridge: AdbBridge) {
             DiagnosticFact("CRASH / ANR", "$crashCount event log", crashCount > 0)
         )
         val notices = buildList {
-            add("Laporan ini dijalankan sebagai ADB shell melalui Shizuku; izin dan hasil dapat berbeda di tiap OEM.")
+            add("Laporan ini dijalankan sebagai ADB shell melalui Wireless debugging; hasil dapat berbeda di tiap OEM.")
             if (failures.isNotEmpty()) {
                 add("Sinyal tidak tersedia: ${failures.distinct().joinToString()}. Nilai tidak diperlakukan sebagai nol.")
             }

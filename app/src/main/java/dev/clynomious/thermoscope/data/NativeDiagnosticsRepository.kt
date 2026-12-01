@@ -27,7 +27,7 @@ data class InstalledApp(
 
 /**
  * The permission-safe baseline. It deliberately uses only public Android APIs, so it remains
- * useful before the user connects the ADB/Shizuku bridge.
+ * useful before the user connects the built-in Wireless debugging ADB bridge.
  */
 class NativeDiagnosticsRepository(private val context: Context) {
     private val packageManager = context.packageManager
@@ -46,7 +46,7 @@ class NativeDiagnosticsRepository(private val context: Context) {
             if (!usageGranted) {
                 add("Aktifkan Usage Access untuk melihat aplikasi dengan waktu foreground tertinggi.")
             }
-            add("CPU lintas aplikasi, wakelock, alarm, dan force-stop tersedia melalui mode ADB setelah Shizuku terhubung.")
+            add("CPU lintas aplikasi, wakelock, alarm, dan force-stop tersedia setelah Wireless debugging dipasangkan.")
         }
         return DiagnosticReport(
             source = ScanSource.ON_DEVICE,
