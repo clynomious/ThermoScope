@@ -64,7 +64,9 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val thermoViewModel: ThermoViewModel by viewModels()
+    private val thermoViewModel: ThermoViewModel by viewModels {
+        ThermoViewModel.Factory(application)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 ThermoScopeApp(thermoViewModel)
             }
         }
+        thermoViewModel.refreshNative()
     }
 
     override fun onResume() {

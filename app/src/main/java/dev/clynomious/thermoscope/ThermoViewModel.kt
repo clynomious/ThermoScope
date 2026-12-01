@@ -2,6 +2,8 @@ package dev.clynomious.thermoscope
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.clynomious.thermoscope.adb.AdbBridge
 import dev.clynomious.thermoscope.adb.AdbDiagnosticsRepository
@@ -31,15 +33,12 @@ data class ThermoUiState(
 
 class ThermoViewModel(application: Application) : AndroidViewModel(application) {
     private val nativeDiagnostics = NativeDiagnosticsRepository(application)
-    private val adbBridge = AdbBridge(application)
-    private val adbDiagnostics = AdbDiagnosticsRepository(adbBridge)
+    // Defer loading Shizuku classes and creating its service arguments until the user asks for ADB.
+    private val adbBridge by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AdbBridge(application) }
+    private val adbDiagnostics by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AdbDiagnosticsRepository(adbBridge) }
     private val _state = MutableStateFlow(ThermoUiState())
     val state: StateFlow<ThermoUiState> = _state.asStateFlow()
     private var monitorJob: Job? = null
-
-    init {
-        refreshNative()
-    }
 
     fun refreshBridgeStatus() {
         _state.update { it.copy(adbStatus = adbBridge.status()) }
@@ -157,5 +156,15 @@ class ThermoViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val MONITOR_INTERVAL_MILLIS = 30_000L
+    }
+
+    class Factory(private val application: Application) : ViewModelProvider.Factory {
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (!modelClass.isAssignableFrom(ThermoViewModel::class.java)) {
+                throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+            }
+            @Suppress("UNCHECKED_CAST")
+            return ThermoViewModel(application) as T
+        }
     }
 }
