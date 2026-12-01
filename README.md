@@ -1,3 +1,41 @@
+# ThermoScope for Android
+
+ThermoScope is now an Android app built with **Kotlin + Jetpack Compose**. It carries the original project’s thermal/power diagnostics into a dark, minimal, elegant-brutalist dashboard designed for a phone screen.
+
+## What is included
+
+- Live device snapshot: battery percentage, temperature, voltage, health, charging state, and screen state.
+- A safe public-API mode with optional **Usage Access** to rank recent foreground-heavy user apps.
+- A real **ADB shell integration through Shizuku/Sui** for the source project’s richer signals: CPU sample, `batterystats` mAh, wakelocks, alarms, Doze exemptions, and crash/ANR event logs.
+- The original weighted suspect score: CPU, screen-off activity, wakelock, alarm/wakeup, Doze, and power-use signals.
+- Watch mode, sampling every 30 seconds while the app is open.
+- Guarded cleanup: a per-app confirmation dialog before issuing `am force-stop`; protected packages such as WhatsApp and Termux are excluded.
+
+## ADB / Shizuku setup
+
+Android apps cannot directly start the `adb` binary or read cross-app diagnostics. ThermoScope uses [Shizuku](https://shizuku.rikka.app/) as a user-approved ADB bridge instead:
+
+1. Install Shizuku on the target phone.
+2. Start it through **Wireless debugging** (Android 11+) or USB debugging.
+3. Open ThermoScope and tap **Izinkan ThermoScope** when Shizuku is active.
+4. Tap **Jalankan Laporan ADB**.
+
+The app visibly reports unavailable shell signals rather than treating them as zero, since OEM Android builds expose different ADB capabilities.
+
+## Build
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`. The project uses JDK 17, Android SDK API 36, and includes a Gradle Wrapper.
+
+## Legacy CLI reference
+
+The original Apache-2.0 Bash/ADB utility remains in `thermoscope.sh`; its documentation follows for users who prefer the desktop/Termux workflow.
+
+---
+
 <div align="center">
 
 <img src="screenshots/banner.png" alt="ThermoScope - Android thermal and power diagnostics over ADB" width="100%">
