@@ -338,7 +338,7 @@ class AdbDiagnosticsRepository(private val bridge: AdbBridge) {
         val CPU_PERCENT = Regex("^\\s*(\\d+(?:\\.\\d+)?)%")
         val USER_APP_ID = Regex("\\bu0_?a(\\d+)\\b")
         val POWER_ENTRY = Regex("(?m)^\\s*UID\\s+([A-Za-z0-9_]+):\\s+([0-9.]+)")
-        val WORK_SOURCE = Regex("WorkSource\\{(\\d+)(?:\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+))?[^}]*}")
+        val WORK_SOURCE = Regex("WorkSource\\{(\\d+)(?:\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+))?[^}]*\\}")
         val CRASH_OR_ANR = Regex("am_crash|am_anr", RegexOption.IGNORE_CASE)
         val PROTECTED_PACKAGES = setOf("com.whatsapp", "com.termux")
         const val MAX_TOP_PROCESSES = 8

@@ -4,14 +4,17 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
 import dev.clynomious.thermoscope.model.AdbStatus
+import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.AdbPairingRequiredException
-import java.io.ByteArrayOutputStream
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class AdbUnavailableException(message: String) : IllegalStateException(message)
 
@@ -24,6 +27,8 @@ class AdbBridge(context: Context) {
     private val preferences by lazy {
         appContext.getSharedPreferences("wireless_adb", Context.MODE_PRIVATE)
     }
+    private var shellSession: ShellSession? = null
+    private val nextCommandId = AtomicLong()
 
     fun status(): AdbStatus {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -68,6 +73,7 @@ class AdbBridge(context: Context) {
         return status()
     }
 
+    @Synchronized
     fun execute(command: String): String {
         when (val current = status()) {
             is AdbStatus.Ready -> Unit
@@ -82,53 +88,68 @@ class AdbBridge(context: Context) {
         }
         require(command.isNotBlank() && command.length <= MAX_COMMAND_LENGTH) { "Perintah ADB tidak valid." }
 
-        val stream = manager.openStream("shell:")
+        val session = shellSession
+            ?.takeUnless { it.stream.isClosed }
+            ?: openShellSession().also { shellSession = it }
         val finished = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
         val watchdog: ScheduledFuture<*> = READ_TIMEOUT_EXECUTOR.schedule({
             if (finished.compareAndSet(false, true)) {
-                runCatching { stream.close() }
+                timedOut.set(true)
+                runCatching { session.stream.close() }
                 runCatching { manager.disconnect() }
             }
         }, READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
         try {
-            val output = stream.openOutputStream()
-            val commandWithCompletionMarker = "$command\nprintf '\\n$SHELL_END_MARKER\\n'\nexit\n"
-            output.write(commandWithCompletionMarker.toByteArray(StandardCharsets.UTF_8))
-            output.flush()
+            val marker = "$SHELL_END_MARKER-${nextCommandId.incrementAndGet()}"
+            session.output.write("$command\nprintf '\\n$marker\\n'\n".toByteArray(StandardCharsets.UTF_8))
+            session.output.flush()
 
-            val result = ByteArrayOutputStream()
-            val input = stream.openInputStream()
-            val buffer = ByteArray(4_096)
-            while (result.size() < MAX_OUTPUT_LENGTH) {
-                val read = try {
-                    input.read(buffer)
-                } catch (error: IOException) {
-                    // libadb reports the remote ADB CLSE packet as IOException after the shell exits.
-                    if (error.message?.contains("Stream closed", ignoreCase = true) == true) break
-                    throw error
+            val result = StringBuilder()
+            while (true) {
+                val line = session.input.readLine()
+                    ?: throw IOException("ADB shell menutup sesi sebelum laporan selesai.")
+                if (line == marker) break
+                result.append(line).append('\n')
+                if (result.length > MAX_OUTPUT_LENGTH) {
+                    throw AdbUnavailableException("Output ADB melewati batas ukuran laporan.")
                 }
-                if (read < 0) break
-                result.write(buffer, 0, minOf(read, MAX_OUTPUT_LENGTH - result.size()))
             }
-            val outputText = result.toString(StandardCharsets.UTF_8.name()).trimEnd()
             if (!finished.compareAndSet(false, true)) {
                 throw AdbUnavailableException("Perintah ADB melewati batas waktu; sambungkan ulang.")
             }
-            if (!outputText.endsWith(SHELL_END_MARKER)) {
-                throw AdbUnavailableException("Stream ADB terputus sebelum laporan selesai; sambungkan ulang.")
+            return result.toString().trimEnd()
+        } catch (error: Throwable) {
+            shellSession = null
+            runCatching { session.stream.close() }
+            runCatching { manager.disconnect() }
+            if (timedOut.get()) {
+                throw AdbUnavailableException("Perintah ADB melewati batas waktu; sambungkan ulang.")
             }
-            return outputText.removeSuffix(SHELL_END_MARKER).trimEnd()
+            if (error is AdbUnavailableException) throw error
+            throw AdbUnavailableException(error.message ?: "Sesi ADB shell terputus.")
         } finally {
             finished.set(true)
             watchdog.cancel(false)
-            runCatching { stream.close() }
         }
     }
 
+    @Synchronized
     fun close() {
+        shellSession?.let { session -> runCatching { session.stream.close() } }
+        shellSession = null
         if (runCatching { manager.isConnected }.getOrDefault(false)) {
             runCatching { manager.disconnect() }
         }
+    }
+
+    private fun openShellSession(): ShellSession {
+        val stream = manager.openStream("shell:")
+        return ShellSession(
+            stream = stream,
+            input = BufferedReader(InputStreamReader(stream.openInputStream(), StandardCharsets.UTF_8)),
+            output = stream.openOutputStream()
+        )
     }
 
     private fun connectDiscovered() {
@@ -158,6 +179,12 @@ class AdbBridge(context: Context) {
             if (lock.isHeld) lock.release()
         }
     }
+
+    private data class ShellSession(
+        val stream: AdbStream,
+        val input: BufferedReader,
+        val output: java.io.OutputStream
+    )
 
     private companion object {
         const val ADB_SHELL_UID = 2_000
